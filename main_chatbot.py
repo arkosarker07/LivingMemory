@@ -20,10 +20,20 @@ import uuid
 import threading
 import gradio as gr
 from datetime import datetime
+from typing import Any
 
 from middleware.read_path    import chat as read_chat
 from middleware.write_path   import process_memory, get_write_path_stats
 from middleware.consolidator import run_consolidator, CONSOLIDATION_TRIGGER
+
+# Gradio 5 takes theme/css on Blocks() and type="messages" on Chatbot();
+# Gradio 6 moved theme/css to launch() and removed Chatbot(type=...).
+_IS_GRADIO_6_PLUS = int(gr.__version__.split(".", 1)[0]) >= 6
+_UI_THEME = gr.themes.Soft()
+_UI_CSS = """
+.stats-box { font-size: 0.9em; }
+footer { display: none !important; }
+"""
 
 # ── Global state ──────────────────────────────────────────────────────────────
 # write_counter tracks how many memories have been saved this session.
@@ -211,9 +221,12 @@ def get_memory_log() -> str:
 # ══════════════════════════════════════════════════════════════════════════════
 
 def build_ui():
-    with gr.Blocks(
-        title="Living Memory — AI Chatbot",
-    ) as app:
+    blocks_kwargs: dict[str, Any] = {"title": "Living Memory — AI Chatbot"}
+    if not _IS_GRADIO_6_PLUS:
+        blocks_kwargs["theme"] = _UI_THEME
+        blocks_kwargs["css"] = _UI_CSS
+
+    with gr.Blocks(**blocks_kwargs) as app:
 
         # ── Session ID — unique per browser tab ───────────────────────────────
         # Use a fixed session ID so memories persist across restarts and browser refreshes
@@ -232,11 +245,14 @@ def build_ui():
 
             # Left column — chat
             with gr.Column(scale=3):
-                chatbot = gr.Chatbot(
-                    label="Conversation",
-                    height=500,
-                    show_label=True,
-                )
+                chatbot_kwargs: dict[str, Any] = {
+                    "label": "Conversation",
+                    "height": 500,
+                    "show_label": True,
+                }
+                if not _IS_GRADIO_6_PLUS:
+                    chatbot_kwargs["type"] = "messages"
+                chatbot = gr.Chatbot(**chatbot_kwargs)
 
                 with gr.Row():
                     msg_input = gr.Textbox(
@@ -354,14 +370,13 @@ if __name__ == "__main__":
     print("="*55)
 
     app = build_ui()
-    app.launch(
-        server_name="0.0.0.0",
-        server_port=7860,
-        share=False,       # set True to get a public gradio.live link
-        inbrowser=True,    # auto-opens browser
-        theme=gr.themes.Soft(),
-        css="""
-        .stats-box { font-size: 0.9em; }
-        footer { display: none !important; }
-        """
-    )
+    launch_kwargs: dict[str, Any] = {
+        "server_name": "0.0.0.0",
+        "server_port": 7860,
+        "share": False,       # set True to get a public gradio.live link
+        "inbrowser": True,    # auto-opens browser
+    }
+    if _IS_GRADIO_6_PLUS:
+        launch_kwargs["theme"] = _UI_THEME
+        launch_kwargs["css"] = _UI_CSS
+    app.launch(**launch_kwargs)
